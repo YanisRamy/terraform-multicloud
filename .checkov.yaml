@@ -1,0 +1,28 @@
+directory:
+  - stacks
+framework:
+  - terraform
+compact: true
+quiet: true
+skip-check:
+  # Cost: a demo does not justify it, production would
+  - CKV_AWS_118    # RDS enhanced monitoring
+  - CKV_AWS_157    # RDS Multi-AZ: the failure of a database is covered by the other clouds
+  - CKV_AWS_353    # RDS performance insights
+  - CKV2_AWS_28    # WAF
+  - CKV_AZURE_136  # Geo-redundant backups
+  # Covered at the account level by github.com/YanisRamy/aws-security-hardening
+  - CKV2_AWS_11    # VPC flow logs
+  # Accepted for this project
+  - CKV_AWS_91     # Load balancer access logs: the gateway sees the same requests
+  - CKV_AWS_150    # Load balancer deletion protection: it holds no data
+  - CKV_AWS_161    # RDS IAM authentication: the password is managed and rotated by RDS
+  - CKV_AWS_378    # HTTP inside the VPC, between the load balancer and the servers
+  - CKV_AWS_394    # Only the first two zones are used
+  - CKV2_AWS_30    # Query logging could write personal data to the logs
+  - CKV_AZURE_41   # Secret expiration: the application would stop without an automatic rotation
+  - CKV_AZURE_97   # Encryption at host must first be enabled on the subscription
+  - CKV_AZURE_109  # Key Vault firewall: Terraform writes the secret from outside. Access needs an Entra ID role
+  - CKV_AZURE_189  # Same reason
+  - CKV2_AZURE_32  # Same reason
+  - CKV2_AZURE_57  # The database is already private, through its delegated subnet

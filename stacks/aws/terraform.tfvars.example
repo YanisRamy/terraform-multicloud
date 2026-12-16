@@ -1,0 +1,5 @@
+region = "eu-west-3"
+
+# For a demo that you will destroy
+# protect_database      = false
+# backup_retention_days = 1

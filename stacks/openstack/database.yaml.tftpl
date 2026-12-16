@@ -1,0 +1,37 @@
+#cloud-config
+write_files:
+  - path: /opt/setup-database.sh
+    permissions: "0700"
+    content: |
+      #!/bin/bash
+      set -euo pipefail
+
+      # The volume is attached after the server starts.
+      for _ in $(seq 60); do
+        disk="$(find /dev/disk/by-id -name '*${volume}*' ! -name '*-part*' | head -1)"
+        [ -n "$disk" ] && break
+        sleep 5
+      done
+      [ -n "$disk" ] || { echo "data volume not found"; exit 1; }
+
+      # Format a new volume only: an existing one keeps its data.
+      blkid "$disk" || mkfs.ext4 -L pgdata "$disk"
+      mkdir -p /var/lib/postgresql
+      echo "LABEL=pgdata /var/lib/postgresql ext4 defaults,nofail 0 2" >> /etc/fstab
+      udevadm settle
+      mount /var/lib/postgresql
+
+      apt-get update
+      DEBIAN_FRONTEND=noninteractive apt-get install -y postgresql
+      conf="$(echo /etc/postgresql/*/main)"
+      echo "listen_addresses = '*'" > "$conf/conf.d/network.conf"
+      echo "hostssl app app ${network} scram-sha-256" >> "$conf/pg_hba.conf"
+      systemctl restart postgresql
+
+      sudo -u postgres psql -v ON_ERROR_STOP=1 <<'SQL'
+      SELECT 'CREATE ROLE app LOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'app') \gexec
+      ALTER ROLE app PASSWORD '${password}';
+      SELECT 'CREATE DATABASE app OWNER app' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'app') \gexec
+      SQL
+runcmd:
+  - /opt/setup-database.sh

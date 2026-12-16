@@ -1,0 +1,30 @@
+#cloud-config
+package_update: true
+packages: ${jsonencode(packages)}
+write_files:
+  - path: /opt/app/app.py
+    encoding: b64
+    content: ${app}
+  - path: /etc/app.env
+    permissions: "0600"
+    encoding: b64
+    content: ${base64encode(join("\n", [for k, v in environment : "${k}=${v}"]))}
+  - path: /etc/systemd/system/app.service
+    content: |
+      [Unit]
+      After=network-online.target
+      Wants=network-online.target
+
+      [Service]
+      EnvironmentFile=/etc/app.env
+      ExecStart=/usr/bin/python3 /opt/app/app.py
+      DynamicUser=yes
+      ProtectSystem=strict
+      ProtectHome=yes
+      Restart=always
+
+      [Install]
+      WantedBy=multi-user.target
+runcmd:
+  - systemctl daemon-reload
+  - systemctl enable --now app

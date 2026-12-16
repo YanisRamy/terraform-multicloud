@@ -1,0 +1,119 @@
+# Multi-cloud failover platform
+
+[![CI](https://github.com/YanisRamy/terraform-multicloud/actions/workflows/ci.yaml/badge.svg)](https://github.com/YanisRamy/terraform-multicloud/actions/workflows/ci.yaml)
+![Terraform](https://img.shields.io/badge/Terraform-%3E%3D1.11-623CE4?logo=terraform&logoColor=white)
+![AWS](https://img.shields.io/badge/AWS-FF9900)
+![Azure](https://img.shields.io/badge/Azure-0078D4)
+![OpenStack](https://img.shields.io/badge/OpenStack-ED1944?logo=openstack&logoColor=white)
+[![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+One application on AWS, Azure and OpenStack, behind a gateway that keeps it available when a whole cloud fails.
+
+> **Status:** the code is tested with mocked providers and simulated clouds. It has not been deployed to the three clouds
+> yet, and no result below comes from a real deployment.
+
+```mermaid
+flowchart TB
+  U[Users] -->|HTTPS| G[Failover gateway<br/>Cloudflare Workers]
+  G --> L1 & L2 & L3
+  subgraph AWS
+    L1[ALB] --> A1[EC2, 2 zones] --> D1[(RDS PostgreSQL)]
+  end
+  subgraph Azure
+    L2[Load Balancer] --> A2[VM Scale Set] --> D2[(Azure Database<br/>for PostgreSQL)]
+  end
+  subgraph OpenStack
+    L3[Octavia] --> A3[Nova] --> D3[(PostgreSQL<br/>on Cinder)]
+  end
+```
+
+## Design decisions
+
+| Decision | Why |
+| --- | --- |
+| One Terraform state per cloud | A failure of one provider must not block changes on the others |
+| The gateway runs outside the three clouds | It must survive the failure of any of them |
+| A failed request is sent to another cloud at once | Users do not wait for a health check or a DNS change |
+| Only reads are forwarded | A write sent twice could be applied twice |
+| A failed cloud gets no traffic for 5 seconds, then one request tests it | No time lost on a dead cloud, and automatic recovery |
+| The remaining clouds share the traffic equally | One of them must not take the whole load and fail too |
+| Servers and databases have no public address | The load balancer is the only way in. No SSH port is open |
+
+### Passwords
+
+| Cloud | Where the database password is | In the Terraform state? |
+| --- | --- | --- |
+| AWS | Secrets Manager, created and rotated by RDS, read with the IAM role of the server | No |
+| Azure | Key Vault, written from an ephemeral value, read with a managed identity | No |
+| OpenStack | User data of the servers, as there is no standard equivalent at every provider | **Yes**: protect the state |
+
+## Try it on your computer
+
+No cloud account is needed, only Node 22. This starts three simulated clouds and the real gateway:
+
+```bash
+node gateway/local.mjs
+# Open http://localhost:8090/dashboard, then stop the simulated AWS:
+curl localhost:9101/toggle
+```
+
+Measure what users see during the failure:
+
+```bash
+node chaos/measure.mjs http://localhost:8090 60 10
+```
+
+## Deploy
+
+Each cloud is independent: deploy one, two or three. You need Terraform 1.11 or later and credentials for each cloud.
+
+```bash
+cd stacks/aws        # or stacks/azure, stacks/openstack
+cp terraform.tfvars.example terraform.tfvars
+terraform init
+terraform apply
+terraform output url
+```
+
+Then start the gateway with the three addresses:
+
+```bash
+export ORIGINS='[{"name":"AWS","url":"http://..."},{"name":"Azure","url":"http://..."},{"name":"OpenStack","url":"http://..."}]'
+node gateway/local.mjs
+```
+
+[`gateway/worker.mjs`](gateway/worker.mjs) is the entry point for Cloudflare Workers.
+
+## Limits
+
+- **Each cloud has its own database.** The visit counter differs from one to the next. Replicating data across clouds means
+  choosing between consistency, latency and availability, and is out of scope here.
+- **HTTP between the gateway and the clouds.** Only the AWS stack supports HTTPS, with `certificate_arn`. Real data would
+  need TLS on every link.
+- **The databases are single servers.** The failure of one makes its cloud unavailable, and the gateway uses the others.
+- **The gateway is a single service.** It depends on one provider, which is none of the three clouds.
+
+## Tests
+
+```bash
+(cd app && python -m unittest)
+node --test gateway/*.test.mjs chaos/*.test.mjs
+for stack in aws azure openstack; do (cd stacks/$stack && terraform init -backend=false && terraform test); done
+checkov --config-file .checkov.yaml
+```
+
+## Repository
+
+```text
+app/        the application and its cloud-init, shared by the three clouds
+stacks/     one independent Terraform configuration per cloud
+gateway/    failover gateway and live dashboard
+chaos/      traffic generator that measures a failure
+```
+
+## Author
+
+**Yanis Ramy Oulad Daoud**, Cloud DevOps Engineer (work-study) and EPITA cybersecurity student:
+[LinkedIn](https://www.linkedin.com/in/yanis-ramy-oulad-daoud-36940a1bb/) · [GitHub](https://github.com/YanisRamy)
+
+Personal project, [MIT license](LICENSE).
