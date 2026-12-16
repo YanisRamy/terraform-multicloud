@@ -43,3 +43,9 @@ variable "flavor" {
   type        = string
   default     = "d2-2"
 }
+
+variable "load_balancer_flavor" {
+  description = "Size of the load balancer"
+  type        = string
+  default     = "small"
+}
