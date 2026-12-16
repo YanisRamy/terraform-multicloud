@@ -1,13 +1,13 @@
 # ---------- Load balancer (Octavia)
 
-data "openstack_loadbalancer_flavor_v2" "this" {
+data "openstack_lb_flavor_v2" "this" {
   name = var.load_balancer_flavor
 }
 
 resource "openstack_lb_loadbalancer_v2" "this" {
   name          = var.project_name
   vip_subnet_id = openstack_networking_subnet_v2.app.id
-  flavor_id     = data.openstack_loadbalancer_flavor_v2.this.id
+  flavor_id     = data.openstack_lb_flavor_v2.this.id
 }
 
 resource "openstack_networking_floatingip_v2" "load_balancer" {
