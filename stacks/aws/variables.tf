@@ -49,3 +49,9 @@ variable "protect_database" {
   type        = bool
   default     = true
 }
+
+variable "permissions_boundary" {
+  description = "ARN of the policy that limits the role of the servers. Required when GitHub Actions deploys"
+  type        = string
+  default     = null
+}

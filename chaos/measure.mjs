@@ -35,12 +35,14 @@ export function summarize(requests) {
 
 async function run(url, seconds, rate, folder) {
   const start = Date.now(), requests = [], pending = [];
+  let simulated = false;
   const send = async () => {
     const at = Date.now() - start;
     const record = { at, ok: false, cloud: null, failedOverFrom: null, ms: null };
     try {
       const response = await fetch(new URL("/status", url), { signal: AbortSignal.timeout(15000) });
       await response.arrayBuffer();
+      simulated ||= response.headers.has("x-simulated");
       record.ok = response.ok;
       record.cloud = response.headers.get("x-served-by");
       record.failedOverFrom = response.headers.get("x-failed-over-from") || null;
@@ -57,7 +59,7 @@ async function run(url, seconds, rate, folder) {
   await Promise.all(pending);
   requests.sort((a, b) => a.at - b.at);
 
-  const summary = { url, startedAt: new Date(start).toISOString(), seconds, rate, ...summarize(requests) };
+  const summary = { url, startedAt: new Date(start).toISOString(), simulated, seconds, rate, ...summarize(requests) };
   await mkdir(folder, { recursive: true });
   await writeFile(`${folder}/requests.jsonl`, requests.map((r) => JSON.stringify(r)).join("\n") + "\n");
   await writeFile(`${folder}/summary.json`, JSON.stringify(summary, null, 2) + "\n");

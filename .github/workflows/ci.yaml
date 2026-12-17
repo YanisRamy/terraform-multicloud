@@ -14,10 +14,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        stack: [aws, azure, openstack]
+        directory: [stacks/aws, stacks/azure, stacks/openstack, bootstrap/aws, bootstrap/azure]
     defaults:
       run:
-        working-directory: stacks/${{ matrix.stack }}
+        working-directory: ${{ matrix.directory }}
     steps:
       - uses: actions/checkout@v4
       - uses: hashicorp/setup-terraform@v3
@@ -38,7 +38,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: node --test gateway/*.test.mjs chaos/*.test.mjs
+      - run: node --test */*.test.mjs
       - run: python -m unittest
         working-directory: app
       - run: pip install checkov==3.4.15

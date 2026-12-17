@@ -1,5 +1,6 @@
 directory:
   - stacks
+  - bootstrap
 framework:
   - terraform
 compact: true
@@ -13,6 +14,18 @@ skip-check:
   - CKV_AZURE_136  # Geo-redundant backups
   # Covered at the account level by github.com/YanisRamy/aws-security-hardening
   - CKV2_AWS_11    # VPC flow logs
+  # Terraform state storage of bootstrap/
+  - CKV_AWS_18     # S3 access logs: CloudTrail data events cover the need
+  - CKV_AWS_144    # S3 replication
+  - CKV_AWS_145    # S3 encrypts with its own key. The state holds no password
+  - CKV2_AWS_61    # S3 lifecycle: old versions of the state are small and useful
+  - CKV2_AWS_62    # S3 notifications
+  - CKV_AZURE_33   # Queue logs: the queues are not used
+  - CKV_AZURE_59   # GitHub runners have no fixed address. Access needs an Entra ID role
+  - CKV_AZURE_206  # Geo-redundant storage
+  - CKV2_AZURE_1   # Customer managed key
+  - CKV2_AZURE_21  # Read logs
+  - CKV2_AZURE_33  # Private endpoint, same reason as CKV_AZURE_59
   # Accepted for this project
   - CKV_AWS_91     # Load balancer access logs: the gateway sees the same requests
   - CKV_AWS_150    # Load balancer deletion protection: it holds no data

@@ -1,0 +1,145 @@
+{
+  "date": "2026-12-17",
+  "usdPerEuro": 1.0704,
+  "sources": [
+    [
+      "AWS Price List API",
+      "https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/price-changes.html"
+    ],
+    [
+      "Azure Retail Prices API",
+      "https://learn.microsoft.com/rest/api/cost-management/retail-prices/azure-retail-prices"
+    ],
+    [
+      "OVHcloud catalog API",
+      "https://eu.api.ovh.com/v1/order/catalog/public/cloud?ovhSubsidiary=FR"
+    ],
+    [
+      "ECB",
+      "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml"
+    ]
+  ],
+  "clouds": [
+    {
+      "name": "AWS",
+      "region": "Paris",
+      "currency": "USD",
+      "items": [
+        {
+          "category": "Servers",
+          "quantity": 2,
+          "hourly": 0.0118
+        },
+        {
+          "category": "Database",
+          "quantity": 1,
+          "hourly": 0.018
+        },
+        {
+          "category": "Load balancer",
+          "quantity": 1,
+          "hourly": 0.02646
+        },
+        {
+          "category": "Outbound access",
+          "quantity": 1,
+          "hourly": 0.05
+        },
+        {
+          "category": "Public addresses",
+          "quantity": 3,
+          "hourly": 0.005
+        },
+        {
+          "category": "Disks",
+          "quantity": 16,
+          "monthly": 0.0928
+        },
+        {
+          "category": "Disks",
+          "quantity": 20,
+          "monthly": 0.133
+        }
+      ]
+    },
+    {
+      "name": "Azure",
+      "region": "Sweden",
+      "currency": "EUR",
+      "items": [
+        {
+          "category": "Servers",
+          "quantity": 2,
+          "hourly": 0.0089
+        },
+        {
+          "category": "Database",
+          "quantity": 1,
+          "hourly": 0.0181
+        },
+        {
+          "category": "Load balancer",
+          "quantity": 1,
+          "hourly": 0.0228
+        },
+        {
+          "category": "Outbound access",
+          "quantity": 1,
+          "hourly": 0.041
+        },
+        {
+          "category": "Public addresses",
+          "quantity": 2,
+          "hourly": 0.0046
+        },
+        {
+          "category": "Disks",
+          "quantity": 2,
+          "monthly": 2.1877
+        },
+        {
+          "category": "Disks",
+          "quantity": 32,
+          "monthly": 0.1248
+        }
+      ]
+    },
+    {
+      "name": "OpenStack",
+      "region": "OVHcloud, Gravelines",
+      "currency": "EUR",
+      "items": [
+        {
+          "category": "Servers",
+          "quantity": 2,
+          "hourly": 0.0104
+        },
+        {
+          "category": "Database",
+          "quantity": 1,
+          "hourly": 0.0104
+        },
+        {
+          "category": "Load balancer",
+          "quantity": 1,
+          "hourly": 0.0083
+        },
+        {
+          "category": "Outbound access",
+          "quantity": 1,
+          "hourly": 0.0028
+        },
+        {
+          "category": "Public addresses",
+          "quantity": 1,
+          "hourly": 0.0027
+        },
+        {
+          "category": "Disks",
+          "quantity": 10,
+          "hourly": 5.9e-05
+        }
+      ]
+    }
+  ]
+}

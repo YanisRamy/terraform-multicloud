@@ -1,0 +1,99 @@
+# Manual deployment. No cloud password is stored in GitHub: see bootstrap/.
+name: Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      stack:
+        type: choice
+        options: [aws, azure]
+      action:
+        type: choice
+        options: [plan, apply, destroy]
+
+permissions:
+  contents: read
+  id-token: write # to get the token that the cloud exchanges for temporary credentials
+
+concurrency:
+  group: deploy-${{ inputs.stack }}
+
+jobs:
+  terraform:
+    runs-on: ubuntu-latest
+    environment: production
+    defaults:
+      run:
+        working-directory: stacks/${{ inputs.stack }}
+    env:
+      ACTION: ${{ inputs.action }}
+      TF_IN_AUTOMATION: "true"
+      ARM_USE_OIDC: "true"
+      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.3
+
+      - name: Get AWS credentials for one hour
+        if: inputs.stack == 'aws'
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Configure AWS
+        if: inputs.stack == 'aws'
+        env:
+          BUCKET: ${{ vars.AWS_STATE_BUCKET }}
+          REGION: ${{ vars.AWS_REGION }}
+          BOUNDARY: ${{ vars.AWS_PERMISSIONS_BOUNDARY }}
+        run: |
+          cat > backend_override.tf <<END
+          terraform {
+            backend "s3" {
+              bucket       = "$BUCKET"
+              key          = "aws.tfstate"
+              region       = "$REGION"
+              encrypt      = true
+              use_lockfile = true
+            }
+          }
+          END
+          echo "TF_VAR_region=$REGION" >> "$GITHUB_ENV"
+          echo "TF_VAR_permissions_boundary=$BOUNDARY" >> "$GITHUB_ENV"
+
+      - name: Configure Azure
+        if: inputs.stack == 'azure'
+        env:
+          ACCOUNT: ${{ vars.AZURE_STATE_ACCOUNT }}
+          LOCATION: ${{ vars.AZURE_LOCATION }}
+          SSH_KEY: ${{ vars.AZURE_SSH_PUBLIC_KEY }}
+        run: |
+          cat > backend_override.tf <<END
+          terraform {
+            backend "azurerm" {
+              storage_account_name = "$ACCOUNT"
+              container_name       = "tfstate"
+              key                  = "azure.tfstate"
+              use_oidc             = true
+              use_azuread_auth     = true
+            }
+          }
+          END
+          echo "TF_VAR_subscription_id=$ARM_SUBSCRIPTION_ID" >> "$GITHUB_ENV"
+          echo "TF_VAR_location=$LOCATION" >> "$GITHUB_ENV"
+          echo "TF_VAR_admin_ssh_public_key=$SSH_KEY" >> "$GITHUB_ENV"
+
+      - run: terraform init -input=false -lockfile=readonly
+      - name: Plan
+        run: terraform plan -input=false -out=tfplan $([ "$ACTION" = destroy ] && echo -destroy)
+      - name: Apply the plan
+        if: inputs.action != 'plan'
+        run: terraform apply -input=false tfplan
+      - name: Show the address
+        if: inputs.action == 'apply'
+        run: terraform output -raw url >> "$GITHUB_STEP_SUMMARY"

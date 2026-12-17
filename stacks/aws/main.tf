@@ -133,7 +133,8 @@ resource "aws_autoscaling_group" "app" {
 }
 
 resource "aws_iam_role" "app" {
-  name = "${var.project_name}-app"
+  name                 = "${var.project_name}-app"
+  permissions_boundary = var.permissions_boundary
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"

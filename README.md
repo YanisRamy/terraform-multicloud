@@ -84,6 +84,43 @@ node gateway/local.mjs
 
 [`gateway/worker.mjs`](gateway/worker.mjs) is the entry point for Cloudflare Workers.
 
+## Deploy from GitHub, without stored passwords
+
+[`bootstrap/`](bootstrap) creates, once, an identity that trusts this repository. For each run, GitHub signs a token and the
+cloud exchanges it for credentials that expire by themselves. GitHub stores no cloud key.
+
+```bash
+cd bootstrap/aws     # or bootstrap/azure
+terraform init
+terraform apply -var github_repository=OWNER/REPOSITORY
+terraform output github_variables     # to copy to the variables of the "production" environment in GitHub
+```
+
+Then run the **Deploy** workflow. Two protections matter here:
+
+- **One repository and one environment**, matched exactly. A pull request from a fork gets nothing.
+- **No path to administrator.** On AWS, each role that the workflow creates must carry a permissions boundary. On Azure, a
+  condition limits the roles that it can grant to two Key Vault roles. Tests check both.
+
+OVHcloud is not included: its OpenStack needs a stored password, so this stack is deployed from a workstation.
+
+## Incident report by a language model
+
+```bash
+LLM_API_KEY=... node incident/report.mjs chaos/results
+```
+
+A language model can invent a figure, and a wrong incident report is worse than none. So the code computes the facts, and
+the model only explains them. **A report is refused if it has a figure that is not in the facts, or if it omits a failure.**
+The model then gets the reasons and tries again, and gives up after three attempts. This does not check the reasoning: a human
+still has to. It works with any OpenAI-compatible API, and uses OVHcloud AI Endpoints by default.
+
+## Cost
+
+![Monthly cost by cloud](docs/cost.svg)
+
+The services are not equivalent: see the [details and limits](docs/cost.md).
+
 ## Limits
 
 - **Each cloud has its own database.** The visit counter differs from one to the next. Replicating data across clouds means
@@ -97,8 +134,8 @@ node gateway/local.mjs
 
 ```bash
 (cd app && python -m unittest)
-node --test gateway/*.test.mjs chaos/*.test.mjs
-for stack in aws azure openstack; do (cd stacks/$stack && terraform init -backend=false && terraform test); done
+node --test */*.test.mjs
+for dir in stacks/* bootstrap/*; do (cd $dir && terraform init -backend=false && terraform test); done
 checkov --config-file .checkov.yaml
 ```
 
@@ -109,6 +146,9 @@ app/        the application and its cloud-init, shared by the three clouds
 stacks/     one independent Terraform configuration per cloud
 gateway/    failover gateway and live dashboard
 chaos/      traffic generator that measures a failure
+incident/   incident report by a language model, with checked figures
+cost/       comparison of the three clouds, from official prices
+bootstrap/  identity and state storage for GitHub Actions
 ```
 
 ## Author

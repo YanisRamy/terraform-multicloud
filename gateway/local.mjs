@@ -31,6 +31,7 @@ const handle = createGateway({ origins, dashboard: await readFile(new URL("dashb
 
 createServer(async (request, response) => {
   const result = await handle(new Request(`http://localhost${request.url}`, { method: request.method }));
+  if (!process.env.ORIGINS) response.setHeader("x-simulated", "true"); // keeps test data apart from real results
   response.writeHead(result.status, Object.fromEntries(result.headers));
   response.end(Buffer.from(await result.arrayBuffer()));
 }).listen(PORT, "127.0.0.1", () => console.log(`http://localhost:${PORT}/dashboard (${process.env.ORIGINS ? "real" : "SIMULATED"} clouds)`));
