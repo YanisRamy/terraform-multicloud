@@ -1,0 +1,19 @@
+{
+  "url": "https://multicloud-gateway.yanis-ramy.workers.dev",
+  "startedAt": "2026-12-17T18:36:17.032Z",
+  "simulated": false,
+  "seconds": 30,
+  "rate": 100,
+  "requests": 3000,
+  "failed": 2732,
+  "rescued": 99,
+  "longestOutageMs": 25517,
+  "p50Ms": 940,
+  "p95Ms": 2973,
+  "p99Ms": 3280,
+  "servedBy": {
+    "Azure": 52,
+    "AWS": 63,
+    "OpenStack": 153
+  }
+}

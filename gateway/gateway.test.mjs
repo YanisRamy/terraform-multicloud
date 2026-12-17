@@ -16,7 +16,7 @@ function ordered(i = 0) {
   return () => (i++ % origins.length) / origins.length;
 }
 
-function setup({ random = ordered() } = {}) {
+function setup({ random = ordered(), ...options } = {}) {
   const state = { down: new Set(), calls: [], time: 0, delays: {} };
   const handle = createGateway({
     origins,
@@ -24,6 +24,7 @@ function setup({ random = ordered() } = {}) {
     now: () => state.time,
     random,
     hedgeMs: 30,
+    ...options,
     fetch: async (url, { signal }) => {
       const name = origins.find((o) => new URL(o.url).host === url.host).name;
       state.calls.push(name);
@@ -150,4 +151,33 @@ test("two silent clouds do not stop the third", async () => {
   const response = await get();
   assert.equal(response.headers.get("x-served-by"), "OpenStack");
   assert.equal(response.headers.get("x-failed-over-from"), "AWS,Azure");
+});
+
+test("a storm of slow answers cannot multiply the load", async () => {
+  const { state, get } = setup();
+  state.delays = { AWS: 60, Azure: 60, OpenStack: 60 };
+  await Promise.all(Array.from({ length: 100 }, () => get()));
+  // Without a budget, each request would ask the three clouds: 300 calls.
+  assert.ok(state.calls.length <= 100 + 10, `${state.calls.length} calls`);
+});
+
+test("without budget, a failed request is refused at once instead of adding load", async () => {
+  const { state, get } = setup({ retryBurst: 0, retryRatio: 0 });
+  state.down.add("AWS");
+  const response = await get();
+  assert.equal(response.status, 503);
+  assert.deepEqual(state.calls, ["AWS"]);
+});
+
+test("the budget refills with the traffic", async () => {
+  const { state, get } = setup({ retryBurst: 1, retryRatio: 0.5 });
+  state.delays = { AWS: 60 };
+  assert.equal((await get()).headers.get("x-served-by"), "Azure"); // spends the burst
+  state.delays = {};
+  await get(); // + 0.5
+  state.delays = { AWS: 60, Azure: 60 };
+  state.time = 10_000; // AWS rested long enough
+  state.calls.length = 0;
+  await get(); // + 0.5: one extra call allowed again
+  assert.equal(state.calls.length, 2);
 });

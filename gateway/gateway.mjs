@@ -4,11 +4,22 @@
 const TIMEOUT_MS = 3000; // a slower cloud counts as failed
 const HEDGE_MS = 500; // without an answer by then, another cloud is asked too, and the first answer wins
 const COOLDOWN_MS = 5000; // a failed cloud gets no request during this time, then one request tests it
+// Asking another cloud adds load. When every cloud slows down, unlimited extra calls tripled the load and made the whole
+// system collapse at 100 requests per second. So extra calls may add at most 10% to the load, after a burst of 10.
+const RETRY_RATIO = 0.1;
+const RETRY_BURST = 10;
 
-export function createGateway({ origins, dashboard, fetch: fetchOrigin = fetch, now = Date.now, random = Math.random, hedgeMs = HEDGE_MS }) {
+export function createGateway({ origins, dashboard, fetch: fetchOrigin = fetch, now = Date.now, random = Math.random, hedgeMs = HEDGE_MS, retryRatio = RETRY_RATIO, retryBurst = RETRY_BURST }) {
   if (!origins?.length) throw new Error("at least one origin is required");
 
   const retryAt = new Map(); // cloud name => time of the next attempt
+  let budget = retryBurst; // extra calls allowed now
+
+  function spend() {
+    if (budget < 1) return false;
+    budget -= 1;
+    return true;
+  }
 
   // Random order, so that the remaining clouds share the traffic of a failed one equally.
   // Clouds in cooldown come last: they are tried only if every other one fails.
@@ -48,19 +59,23 @@ export function createGateway({ origins, dashboard, fetch: fetchOrigin = fetch, 
     const running = new Map(); // cloud => its pending answer, in the order of the calls
     const failed = [];
     const abort = new AbortController();
+    const ask = () => {
+      const origin = waiting.shift();
+      running.set(origin, attempt(origin, path, method, abort.signal));
+    };
+    budget = Math.min(retryBurst, budget + retryRatio);
+    ask();
 
-    while (waiting.length || running.size) {
-      if (waiting.length) {
-        const origin = waiting.shift();
-        running.set(origin, attempt(origin, path, method, abort.signal));
-      }
-
-      // The next cloud is asked after a failure, or when nobody answered in time.
+    while (running.size) {
+      // Without an answer in time, another cloud is asked too, if the budget allows it.
       let timer;
-      const silence = new Promise((resolve) => { timer = setTimeout(resolve, hedgeMs); });
-      const result = await Promise.race([...running.values(), ...(waiting.length ? [silence] : [])]);
+      const hedge = waiting.length && budget >= 1 ? new Promise((resolve) => { timer = setTimeout(resolve, hedgeMs); }) : null;
+      const result = await Promise.race([...running.values(), ...(hedge ? [hedge] : [])]);
       clearTimeout(timer);
-      if (!result) continue;
+      if (!result) {
+        if (spend()) ask();
+        continue;
+      }
 
       const order = [...running.keys()];
       const slower = order.slice(0, order.indexOf(result.origin));
@@ -68,6 +83,7 @@ export function createGateway({ origins, dashboard, fetch: fetchOrigin = fetch, 
       if (result.error) {
         rest(result.origin, result.error.message);
         failed.push(result.origin.name);
+        if (!running.size && waiting.length && spend()) ask();
         continue;
       }
 
@@ -85,7 +101,7 @@ export function createGateway({ origins, dashboard, fetch: fetchOrigin = fetch, 
         },
       });
     }
-    return json({ error: "no cloud available" }, 503);
+    return json({ error: failed.length < origins.length ? "retry budget spent" : "no cloud available" }, 503);
   }
 
   async function clouds() {

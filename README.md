@@ -9,9 +9,9 @@
 
 One application on AWS, Azure and OpenStack, behind a gateway that keeps it available when a whole cloud fails.
 
-**4,800 requests sent while every AWS server was destroyed: none failed.**
+**48,000 requests in 8 minutes, through Cloudflare, while every AWS server was destroyed: none failed.**
 
-![Dashboard during the loss of AWS](docs/screenshots/02-aws-down.png)
+![Public dashboard during the loss of AWS](docs/screenshots/04-online-aws-down.png)
 
 ```mermaid
 flowchart TB
@@ -30,43 +30,95 @@ flowchart TB
 
 ## Results on the real clouds
 
-In December 2026, 91 resources ran on AWS (Paris), Azure (Sweden) and OVHcloud (Gravelines). I sent 10 requests per second for
-8 minutes, and terminated both AWS servers after one minute.
+92 resources ran on AWS (Paris), Azure (Poland) and OVHcloud (Gravelines), in December 2026. Each test below was run once.
+The raw data of every request is in [`chaos/results/`](chaos/results).
 
-The first test had no failed request, but showed a weakness: some users waited more than 3 seconds, because the gateway gave
-each cloud 3 seconds to answer. I added **request hedging**: after 0.5 second of silence, the gateway asks a second cloud and
-keeps the first answer. Then I ran the same test again.
+### 1. Losing AWS at 100 requests per second, online
 
-![Response time of each request, before and after](docs/outage.svg)
+The gateway ran on Cloudflare Workers. I sent 100 requests per second for 8 minutes from France, and terminated both AWS
+servers after one minute.
 
-| | Before | After hedging |
+![Response time of each request, online](docs/outage-online.svg)
+
+| | |
+| --- | ---: |
+| Requests | 48,000 |
+| **Failed requests** | **0** |
+| Slowest answer | 0.84 s |
+| Response time: median, p95, p99 | 44 ms, 125 ms, 232 ms |
+| Requests moved to another cloud | 242 |
+| AWS absent from the traffic | 80 s, then back without any action |
+
+Not planned: **OpenStack also stopped answering for 10 seconds**, near the end, without any failed request. Over the whole
+test, 94 requests were moved away from it.
+
+### 2. The load test that made everything collapse
+
+The first try at 100 requests per second failed: **91% of the requests failed**. Measured cloud by cloud, Azure became slow at
+30 requests per second. The gateway then asked a second cloud for each slow request, which doubled the load on the others, which
+became slow in turn: a **retry storm**.
+
+Two fixes:
+
+- **A retry budget in the gateway.** Extra calls may add at most 10% to the load, after a burst of 10.
+- **An efficient application.** It opened a new database connection, and read the password from the vault, for each request.
+  It now reuses its connections, and a full server answers 503 at once instead of piling up requests.
+
+| Same test: 30 s at 100 requests per second | Before | After |
 | --- | ---: | ---: |
-| Requests | 4,800 | 4,800 |
+| **Failed requests** | **2,732 of 3,000** | **0 of 3,000** |
+| Response time, median | 940 ms | 37 ms |
+| Response time, p95 | 2,973 ms | 115 ms |
+| Requests moved to another cloud | 99 | 0 |
+
+### 3. Updating three clouds without downtime
+
+The fix was deployed while the service ran, one cloud at a time: OVHcloud replaced its servers, Azure reimaged them one by one,
+and AWS used a rolling instance refresh. During the 21 minutes of the update, a client sent 5 requests per second.
+
+| | |
+| --- | ---: |
+| Requests | 6,250 |
+| **Failed requests** | **0** |
+| Longest absence of a cloud | 162 s (OpenStack, both servers replaced at once) |
+
+### 4. A real capacity incident
+
+Azure **ran out of capacity in Sweden** for the database, three times in a row, and for a larger size too. The gateway served
+the traffic with AWS and OpenStack meanwhile. Azure then moved to Poland by changing one variable.
+
+A mistake on the way: I recreated the resource group in Poland while Azure was still deleting the one of the same name in
+Sweden. The deletion removed the new resources as they appeared. Wait for a deletion to end before reusing a name.
+
+![Azure out of capacity, the service still available](docs/screenshots/06-azure-no-capacity.png)
+
+### 5. The first tests, at 10 requests per second
+
+Before the gateway moved to Cloudflare, it ran on a workstation. These tests showed that "zero failure" was not enough: some
+users waited more than 3 seconds, because the gateway gave each cloud 3 seconds to answer. **Request hedging** fixed it.
+
+![Response time of each request, before and after hedging](docs/outage.svg)
+
+| 4,800 requests, AWS destroyed | Before | After hedging |
+| --- | ---: | ---: |
 | **Failed requests** | **0** | **0** |
-| Requests moved to another cloud | 29 | 39 |
-| Slowest answer | 3.3 s | **0.9 s** |
-| Answers over 1 second | 41 | **0** |
-| Response time, p99 | 798 ms | **359 ms** |
-| Response time, median | 111 ms | 111 ms |
-| AWS absent from the traffic | 142 s | 131 s |
+| Slowest answer | 3.3 s | 0.9 s |
+| Answers over 1 second | 41 | 0 |
+| Response time, p99 | 798 ms | 359 ms |
 
-AWS came back without any action: its Auto Scaling group replaced the servers, and the gateway sent them traffic again.
+**Isolation was checked each time:** no server and no database had a public address, and port 80 of the load balancers was
+the only one open among ports 22, 80, 5432 and 8080.
 
-During the second test, **Azure also became slow for a few seconds while AWS was down**. This was not planned. OpenStack served
-the traffic alone, and no request failed.
-
-What these tests do not prove: there was one run of each version, at a small load, with the gateway on a workstation in France.
-Network conditions differ from one run to the next, so part of the improvement may come from them. The raw data is in
-[`chaos/results/`](chaos/results).
-
-**Isolation was checked too:** no server and no database had a public address, and port 80 of the load balancers was the only
-one open among ports 22, 80, 5432 and 8080.
+What these tests do not prove: each one ran once, from one place, at a moderate load. Network conditions change from one run
+to the next. And the gateway may send a request to two clouds: the visit counter, a write behind a GET, can then count one
+visit twice. That is acceptable for a counter, not for an order or a payment, which need idempotent requests.
 
 <details>
-<summary>Dashboard before the failure and after the recovery</summary>
+<summary>More screenshots</summary>
 
-![All clouds healthy](docs/screenshots/01-all-healthy.png)
-![AWS is back](docs/screenshots/03-recovered.png)
+![AWS is back](docs/screenshots/05-online-recovered.png)
+![First test: AWS down](docs/screenshots/02-aws-down.png)
+![First test: all clouds healthy](docs/screenshots/01-all-healthy.png)
 
 </details>
 
@@ -78,6 +130,8 @@ one open among ports 22, 80, 5432 and 8080.
 | The gateway runs outside the three clouds | It must survive the failure of any of them |
 | A failed request is sent to another cloud at once | Users do not wait for a health check or a DNS change |
 | A second cloud is asked after 0.5 s of silence, and the first answer wins | A dead cloud often does not refuse a connection: it stays silent |
+| Extra calls may add at most 10% to the load | Without this budget, the retries made the whole system collapse under load |
+| The application reuses its database connections, and refuses at once when full | Opening a connection per request made it collapse at 30 requests per second |
 | Only reads are forwarded | A write sent twice could be applied twice |
 | A failed cloud gets no traffic for 5 seconds, then one request tests it | No time lost on a dead cloud, and automatic recovery |
 | The remaining clouds share the traffic equally | One of them must not take the whole load and fail too |
@@ -179,12 +233,14 @@ The services are not equivalent: see the [details and limits](docs/cost.md).
 - **Without security groups, the OpenStack firewall runs inside the servers.** An attacker who becomes administrator of a
   server could turn it off, which is not possible with a security group. Use them as soon as your quota allows it.
 - **The databases are single servers.** The failure of one makes its cloud unavailable, and the gateway uses the others.
-- **The gateway is a single service.** It depends on one provider, which is none of the three clouds. The tests above ran it on
-  a workstation. On Cloudflare Workers, it has been tested in the local runtime only.
+- **The gateway is a single service.** It depends on one provider, which is none of the three clouds. On Cloudflare, each
+  instance of the gateway learns on its own that a cloud is down.
 - **Cloudflare cannot call a bare IP address.** OVHcloud gives no name to its addresses, so the gateway reaches them through
   [sslip.io](https://sslip.io), a public DNS service. A real deployment would use its own domain name.
 - **The clouds can still be reached without the gateway,** by anyone who knows their addresses.
 - **The GitHub deployment and the incident report** are covered by tests, but have not been used on the real clouds yet.
+- **A cloud can run out of capacity.** Choose the size of the Azure database with `database_size`, and its region with
+  `location`: an Azure for Students subscription allows only a few regions.
 - **The first deployment on a new AWS account can fail** on the Auto Scaling group, while AWS creates its service role. Run
   `terraform apply` again.
 
@@ -203,7 +259,7 @@ checkov --config-file .checkov.yaml
 app/        the application and its cloud-init, shared by the three clouds
 stacks/     one independent Terraform configuration per cloud
 gateway/    failover gateway and live dashboard
-chaos/      traffic generator that measures a failure
+chaos/      traffic generator that measures a failure, its results and charts
 incident/   incident report by a language model, with checked figures
 cost/       comparison of the three clouds, from official prices
 bootstrap/  identity and state storage for GitHub Actions

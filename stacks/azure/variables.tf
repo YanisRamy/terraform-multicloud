@@ -41,3 +41,9 @@ variable "admin_ssh_public_key" {
   description = "SSH public key. Azure requires one, but no network rule allows SSH"
   type        = string
 }
+
+variable "database_size" {
+  description = "Size of the database. Azure can run out of a size in a region: change it, or the location"
+  type        = string
+  default     = "B_Standard_B1ms"
+}
