@@ -70,6 +70,7 @@ resource "aws_launch_template" "app" {
   user_data = base64encode(templatefile("${path.module}/../../app/cloud-init.yaml.tftpl", {
     app      = filebase64("${path.module}/../../app/app.py")
     packages = ["python3-psycopg2", "python3-boto3"]
+    firewall = null # the security groups of the cloud are enough
     environment = {
       CLOUD           = "AWS"
       PASSWORD_SOURCE = "aws"

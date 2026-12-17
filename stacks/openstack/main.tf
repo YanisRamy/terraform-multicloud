@@ -6,7 +6,7 @@ data "openstack_lb_flavor_v2" "this" {
 
 resource "openstack_lb_loadbalancer_v2" "this" {
   name          = var.project_name
-  vip_subnet_id = openstack_networking_subnet_v2.app.id
+  vip_subnet_id = openstack_networking_subnet_v2.this["app"].id
   flavor_id     = data.openstack_lb_flavor_v2.this.id
 }
 
@@ -14,7 +14,7 @@ resource "openstack_networking_floatingip_v2" "load_balancer" {
   pool    = var.external_network
   port_id = openstack_lb_loadbalancer_v2.this.vip_port_id
 
-  depends_on = [openstack_networking_router_interface_v2.app]
+  depends_on = [openstack_networking_router_interface_v2.this]
 }
 
 resource "openstack_lb_listener_v2" "http" {
@@ -45,7 +45,7 @@ resource "openstack_lb_member_v2" "app" {
   count = var.server_count
 
   pool_id       = openstack_lb_pool_v2.app.id
-  subnet_id     = openstack_networking_subnet_v2.app.id
+  subnet_id     = openstack_networking_subnet_v2.this["app"].id
   address       = openstack_networking_port_v2.app[count.index].all_fixed_ips[0]
   protocol_port = 8080
 }
@@ -67,6 +67,7 @@ resource "openstack_compute_instance_v2" "app" {
   user_data = templatefile("${path.module}/../../app/cloud-init.yaml.tftpl", {
     app      = filebase64("${path.module}/../../app/app.py")
     packages = ["python3-psycopg2"]
+    firewall = templatefile("${path.module}/firewall.nft.tftpl", { source = local.networks.app, port = 8080 })
     environment = {
       CLOUD           = "OpenStack"
       PASSWORD_SOURCE = "env"
@@ -86,7 +87,7 @@ resource "openstack_compute_instance_v2" "app" {
   }
 
   # The servers install packages at boot, so outbound access must exist first.
-  depends_on = [openstack_networking_router_interface_v2.app]
+  depends_on = [openstack_networking_router_interface_v2.this]
 }
 
 # ---------- Database: PostgreSQL on a server, data on a separate volume (Cinder)
@@ -111,14 +112,15 @@ resource "openstack_compute_instance_v2" "database" {
     # The disk name contains the start of the volume ID, whatever the disk driver.
     volume   = substr(openstack_blockstorage_volume_v3.database.id, 0, 20)
     password = random_password.database.result
-    network  = openstack_networking_subnet_v2.app.cidr
+    network  = local.networks.app
+    firewall = templatefile("${path.module}/firewall.nft.tftpl", { source = local.networks.app, port = 5432 })
   })
 
   network {
     port = openstack_networking_port_v2.database.id
   }
 
-  depends_on = [openstack_networking_router_interface_v2.app]
+  depends_on = [openstack_networking_router_interface_v2.this]
 }
 
 resource "openstack_compute_volume_attach_v2" "database" {

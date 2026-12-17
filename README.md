@@ -37,6 +37,7 @@ flowchart TB
 | Only reads are forwarded | A write sent twice could be applied twice |
 | A failed cloud gets no traffic for 5 seconds, then one request tests it | No time lost on a dead cloud, and automatic recovery |
 | The remaining clouds share the traffic equally | One of them must not take the whole load and fail too |
+| On OpenStack, each server also has its own firewall | Some providers allow no security group on new accounts. Where they do, both protections add up |
 | Servers and databases have no public address | The load balancer is the only way in. No SSH port is open |
 
 ### Passwords
@@ -127,6 +128,8 @@ The services are not equivalent: see the [details and limits](docs/cost.md).
   choosing between consistency, latency and availability, and is out of scope here.
 - **HTTP between the gateway and the clouds.** Only the AWS stack supports HTTPS, with `certificate_arn`. Real data would
   need TLS on every link.
+- **Without security groups, the OpenStack firewall runs inside the servers.** An attacker who becomes administrator of a
+  server could turn it off, which is not possible with a security group. Use them as soon as your quota allows it.
 - **The databases are single servers.** The failure of one makes its cloud unavailable, and the gateway uses the others.
 - **The gateway is a single service.** It depends on one provider, which is none of the three clouds.
 

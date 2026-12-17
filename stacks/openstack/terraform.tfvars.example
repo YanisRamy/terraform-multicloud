@@ -1,1 +1,4 @@
 cloud = "ovh" # name in clouds.yaml
+
+# New OVHcloud accounts cannot create security groups. Ask the support to raise the quota.
+# use_security_groups = false

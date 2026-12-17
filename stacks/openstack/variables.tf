@@ -49,3 +49,9 @@ variable "load_balancer_flavor" {
   type        = string
   default     = "small"
 }
+
+variable "use_security_groups" {
+  description = "Create security groups in addition to the firewall of each server. Set to false if your quota is zero"
+  type        = bool
+  default     = true
+}

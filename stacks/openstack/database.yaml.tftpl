@@ -1,10 +1,16 @@
 #cloud-config
 write_files:
+  - path: /etc/nftables.conf
+    encoding: b64
+    content: ${base64encode(firewall)}
   - path: /opt/setup-database.sh
     permissions: "0700"
     content: |
       #!/bin/bash
-      set -euo pipefail
+      set -euo pipefail # a failure of the firewall stops everything: no database without it
+
+      systemctl enable nftables
+      systemctl restart nftables
 
       # The volume is attached after the server starts.
       for _ in $(seq 60); do

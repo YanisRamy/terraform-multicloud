@@ -72,6 +72,7 @@ resource "azurerm_linux_virtual_machine_scale_set" "app" {
   custom_data = base64encode(templatefile("${path.module}/../../app/cloud-init.yaml.tftpl", {
     app      = filebase64("${path.module}/../../app/app.py")
     packages = ["python3-psycopg2"]
+    firewall = null # the security groups of the cloud are enough
     environment = {
       CLOUD           = "Azure"
       PASSWORD_SOURCE = "azure"

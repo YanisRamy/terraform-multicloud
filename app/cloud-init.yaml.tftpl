@@ -9,6 +9,11 @@ write_files:
     permissions: "0600"
     encoding: b64
     content: ${base64encode(join("\n", [for k, v in environment : "${k}=${v}"]))}
+%{ if firewall != null ~}
+  - path: /etc/nftables.conf
+    encoding: b64
+    content: ${base64encode(firewall)}
+%{ endif ~}
   - path: /etc/systemd/system/app.service
     content: |
       [Unit]
@@ -27,4 +32,9 @@ write_files:
       WantedBy=multi-user.target
 runcmd:
   - systemctl daemon-reload
+%{ if firewall != null ~}
+  # The application starts only if the firewall is on.
+  - systemctl enable nftables && systemctl restart nftables && systemctl enable --now app
+%{ else ~}
   - systemctl enable --now app
+%{ endif ~}
