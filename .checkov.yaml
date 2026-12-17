@@ -29,6 +29,7 @@ skip-check:
   # Accepted for this project
   - CKV_AWS_91     # Load balancer access logs: the gateway sees the same requests
   - CKV_AWS_150    # Load balancer deletion protection: it holds no data
+  - CKV_AWS_158    # Customer managed key for the logs: CloudWatch already encrypts them
   - CKV_AWS_161    # RDS IAM authentication: the password is managed and rotated by RDS
   - CKV_AWS_378    # HTTP inside the VPC, between the load balancer and the servers
   - CKV_AWS_394    # Only the first two zones are used

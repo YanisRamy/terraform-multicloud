@@ -179,6 +179,12 @@ resource "aws_db_subnet_group" "this" {
   subnet_ids = aws_subnet.database[*].id
 }
 
+# Without this, RDS creates the log group itself: it never expires, and stays after terraform destroy.
+resource "aws_cloudwatch_log_group" "database" {
+  name              = "/aws/rds/instance/${var.project_name}/postgresql"
+  retention_in_days = 365
+}
+
 resource "aws_db_instance" "this" {
   identifier     = var.project_name
   engine         = "postgres"
@@ -206,4 +212,6 @@ resource "aws_db_instance" "this" {
   deletion_protection             = var.protect_database
   skip_final_snapshot             = !var.protect_database
   final_snapshot_identifier       = var.protect_database ? "${var.project_name}-final" : null
+
+  depends_on = [aws_cloudwatch_log_group.database]
 }
