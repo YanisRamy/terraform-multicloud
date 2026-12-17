@@ -2,6 +2,7 @@
 
 resource "azurerm_public_ip" "load_balancer" {
   name                = "${var.project_name}-web"
+  domain_name_label   = "${var.project_name}-${random_string.suffix.result}"
   resource_group_name = azurerm_resource_group.this.name
   location            = var.location
   allocation_method   = "Static"
@@ -135,14 +136,15 @@ ephemeral "random_password" "database" {
 
 data "azurerm_client_config" "current" {}
 
-resource "random_string" "vault" {
+# These names must be unique across Azure.
+resource "random_string" "suffix" {
   length  = 6
   special = false
   upper   = false
 }
 
 resource "azurerm_key_vault" "this" {
-  name                       = "${var.project_name}-${random_string.vault.result}"
+  name                       = "${var.project_name}-${random_string.suffix.result}"
   resource_group_name        = azurerm_resource_group.this.name
   location                   = var.location
   tenant_id                  = data.azurerm_client_config.current.tenant_id
@@ -197,7 +199,7 @@ resource "azurerm_private_dns_zone_virtual_network_link" "database" {
 }
 
 resource "azurerm_postgresql_flexible_server" "this" {
-  name                          = "${var.project_name}-${random_string.vault.result}"
+  name                          = "${var.project_name}-${random_string.suffix.result}"
   resource_group_name           = azurerm_resource_group.this.name
   location                      = var.location
   version                       = "17"

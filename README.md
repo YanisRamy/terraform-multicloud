@@ -120,14 +120,18 @@ terraform apply
 terraform output url
 ```
 
-Then start the gateway with the three addresses:
+Then deploy the gateway to Cloudflare Workers. The free plan is enough:
 
 ```bash
-export ORIGINS='[{"name":"AWS","url":"http://..."},{"name":"Azure","url":"http://..."},{"name":"OpenStack","url":"http://..."}]'
-node gateway/local.mjs
+cd gateway
+npm ci
+npx wrangler login
+ORIGINS="$(node origins.mjs aws azure openstack)"
+npm run deploy -- --var "ORIGINS:$ORIGINS"
 ```
 
-[`gateway/worker.mjs`](gateway/worker.mjs) is the entry point for Cloudflare Workers.
+Cloudflare prints the public address: open it with `/dashboard`. To run the gateway on your computer instead, use
+`ORIGINS="$ORIGINS" node local.mjs`.
 
 ## Deploy from GitHub, without stored passwords
 
@@ -176,7 +180,10 @@ The services are not equivalent: see the [details and limits](docs/cost.md).
   server could turn it off, which is not possible with a security group. Use them as soon as your quota allows it.
 - **The databases are single servers.** The failure of one makes its cloud unavailable, and the gateway uses the others.
 - **The gateway is a single service.** It depends on one provider, which is none of the three clouds. The tests above ran it on
-  a workstation: the Cloudflare Workers version has not been deployed.
+  a workstation. On Cloudflare Workers, it has been tested in the local runtime only.
+- **Cloudflare cannot call a bare IP address.** OVHcloud gives no name to its addresses, so the gateway reaches them through
+  [sslip.io](https://sslip.io), a public DNS service. A real deployment would use its own domain name.
+- **The clouds can still be reached without the gateway,** by anyone who knows their addresses.
 - **The GitHub deployment and the incident report** are covered by tests, but have not been used on the real clouds yet.
 - **The first deployment on a new AWS account can fail** on the Auto Scaling group, while AWS creates its service role. Run
   `terraform apply` again.

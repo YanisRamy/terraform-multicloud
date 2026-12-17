@@ -1,0 +1,8 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "multicloud-gateway",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-06-01",
+  "observability": { "enabled": true }
+  // ORIGINS is given at deployment: see "npm run deploy" in the README
+}

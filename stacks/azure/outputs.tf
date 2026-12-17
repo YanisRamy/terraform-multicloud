@@ -1,6 +1,6 @@
 output "url" {
   description = "Address of the application"
-  value       = "http://${azurerm_public_ip.load_balancer.ip_address}"
+  value       = "http://${azurerm_public_ip.load_balancer.fqdn}"
 }
 
 output "database_host" {

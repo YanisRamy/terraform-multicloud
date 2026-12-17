@@ -50,3 +50,8 @@ venv/
 *.key
 *.pem
 credentials.json
+
+# Node and Cloudflare
+node_modules/
+.wrangler/
+.dev.vars
