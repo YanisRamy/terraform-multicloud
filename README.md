@@ -9,8 +9,9 @@
 
 One application on AWS, Azure and OpenStack, behind a gateway that keeps it available when a whole cloud fails.
 
-> **Status:** the code is tested with mocked providers and simulated clouds. It has not been deployed to the three clouds
-> yet, and no result below comes from a real deployment.
+**4,800 requests sent while every AWS server was destroyed: none failed.**
+
+![Dashboard during the loss of AWS](docs/screenshots/02-aws-down.png)
 
 ```mermaid
 flowchart TB
@@ -27,6 +28,48 @@ flowchart TB
   end
 ```
 
+## Results on the real clouds
+
+In December 2026, 91 resources ran on AWS (Paris), Azure (Sweden) and OVHcloud (Gravelines). I sent 10 requests per second for
+8 minutes, and terminated both AWS servers after one minute.
+
+The first test had no failed request, but showed a weakness: some users waited more than 3 seconds, because the gateway gave
+each cloud 3 seconds to answer. I added **request hedging**: after 0.5 second of silence, the gateway asks a second cloud and
+keeps the first answer. Then I ran the same test again.
+
+![Response time of each request, before and after](docs/outage.svg)
+
+| | Before | After hedging |
+| --- | ---: | ---: |
+| Requests | 4,800 | 4,800 |
+| **Failed requests** | **0** | **0** |
+| Requests moved to another cloud | 29 | 39 |
+| Slowest answer | 3.3 s | **0.9 s** |
+| Answers over 1 second | 41 | **0** |
+| Response time, p99 | 798 ms | **359 ms** |
+| Response time, median | 111 ms | 111 ms |
+| AWS absent from the traffic | 142 s | 131 s |
+
+AWS came back without any action: its Auto Scaling group replaced the servers, and the gateway sent them traffic again.
+
+During the second test, **Azure also became slow for a few seconds while AWS was down**. This was not planned. OpenStack served
+the traffic alone, and no request failed.
+
+What these tests do not prove: there was one run of each version, at a small load, with the gateway on a workstation in France.
+Network conditions differ from one run to the next, so part of the improvement may come from them. The raw data is in
+[`chaos/results/`](chaos/results).
+
+**Isolation was checked too:** no server and no database had a public address, and port 80 of the load balancers was the only
+one open among ports 22, 80, 5432 and 8080.
+
+<details>
+<summary>Dashboard before the failure and after the recovery</summary>
+
+![All clouds healthy](docs/screenshots/01-all-healthy.png)
+![AWS is back](docs/screenshots/03-recovered.png)
+
+</details>
+
 ## Design decisions
 
 | Decision | Why |
@@ -34,6 +77,7 @@ flowchart TB
 | One Terraform state per cloud | A failure of one provider must not block changes on the others |
 | The gateway runs outside the three clouds | It must survive the failure of any of them |
 | A failed request is sent to another cloud at once | Users do not wait for a health check or a DNS change |
+| A second cloud is asked after 0.5 s of silence, and the first answer wins | A dead cloud often does not refuse a connection: it stays silent |
 | Only reads are forwarded | A write sent twice could be applied twice |
 | A failed cloud gets no traffic for 5 seconds, then one request tests it | No time lost on a dead cloud, and automatic recovery |
 | The remaining clouds share the traffic equally | One of them must not take the whole load and fail too |
@@ -131,7 +175,11 @@ The services are not equivalent: see the [details and limits](docs/cost.md).
 - **Without security groups, the OpenStack firewall runs inside the servers.** An attacker who becomes administrator of a
   server could turn it off, which is not possible with a security group. Use them as soon as your quota allows it.
 - **The databases are single servers.** The failure of one makes its cloud unavailable, and the gateway uses the others.
-- **The gateway is a single service.** It depends on one provider, which is none of the three clouds.
+- **The gateway is a single service.** It depends on one provider, which is none of the three clouds. The tests above ran it on
+  a workstation: the Cloudflare Workers version has not been deployed.
+- **The GitHub deployment and the incident report** are covered by tests, but have not been used on the real clouds yet.
+- **The first deployment on a new AWS account can fail** on the Auto Scaling group, while AWS creates its service role. Run
+  `terraform apply` again.
 
 ## Tests
 

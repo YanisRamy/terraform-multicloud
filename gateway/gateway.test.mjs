@@ -17,15 +17,22 @@ function ordered(i = 0) {
 }
 
 function setup({ random = ordered() } = {}) {
-  const state = { down: new Set(), calls: [], time: 0 };
+  const state = { down: new Set(), calls: [], time: 0, delays: {} };
   const handle = createGateway({
     origins,
     dashboard: "<h1>dashboard</h1>",
     now: () => state.time,
     random,
-    fetch: async (url) => {
+    hedgeMs: 30,
+    fetch: async (url, { signal }) => {
       const name = origins.find((o) => new URL(o.url).host === url.host).name;
       state.calls.push(name);
+      if (state.delays[name]) {
+        await new Promise((resolve, reject) => {
+          const timer = setTimeout(resolve, state.delays[name]);
+          signal.addEventListener("abort", () => { clearTimeout(timer); reject(signal.reason); });
+        });
+      }
       if (state.down.has(name)) throw new Error("connection refused");
       if (state.broken === name) return new Response("", { status: 503 });
       return new Response(`from ${name}`);
@@ -101,4 +108,46 @@ test("reports the health of each cloud", async () => {
   state.down.add("Azure");
   const clouds = await (await get("/api/clouds")).json();
   assert.deepEqual(clouds.map((c) => c.healthy), [true, false, true]);
+});
+
+test("does not wait for a silent cloud: the next one is asked, and answers", async () => {
+  const { state, get } = setup();
+  state.delays.AWS = 2000;
+  const start = Date.now();
+  const response = await get();
+  assert.equal(response.headers.get("x-served-by"), "Azure");
+  assert.equal(response.headers.get("x-failed-over-from"), "AWS");
+  assert.ok(Date.now() - start < 500, "the answer must not wait for AWS");
+
+  await get();
+  assert.equal(state.calls.filter((name) => name === "AWS").length, 1, "the silent cloud must rest");
+});
+
+test("keeps the first cloud when it answers before the second", async () => {
+  const { state, get } = setup();
+  state.delays = { AWS: 60, Azure: 2000 };
+  const response = await get();
+  assert.equal(response.headers.get("x-served-by"), "AWS");
+  assert.equal(response.headers.get("x-failed-over-from"), "");
+
+  state.delays = {};
+  state.down.add("AWS").add("OpenStack");
+  state.calls.length = 0;
+  await get();
+  assert.deepEqual(state.calls, ["AWS", "Azure"], "Azure had less time, so it must not rest");
+});
+
+test("asks a single cloud when it answers in time", async () => {
+  const { state, get } = setup();
+  state.delays.AWS = 5;
+  await get();
+  assert.deepEqual(state.calls, ["AWS"]);
+});
+
+test("two silent clouds do not stop the third", async () => {
+  const { state, get } = setup();
+  state.delays = { AWS: 2000, Azure: 2000 };
+  const response = await get();
+  assert.equal(response.headers.get("x-served-by"), "OpenStack");
+  assert.equal(response.headers.get("x-failed-over-from"), "AWS,Azure");
 });

@@ -1,0 +1,19 @@
+{
+  "url": "http://localhost:8095",
+  "startedAt": "2026-12-17T00:38:13.051Z",
+  "simulated": false,
+  "seconds": 480,
+  "rate": 10,
+  "requests": 4800,
+  "failed": 0,
+  "rescued": 39,
+  "longestOutageMs": 0,
+  "p50Ms": 111,
+  "p95Ms": 213,
+  "p99Ms": 359,
+  "servedBy": {
+    "AWS": 1226,
+    "OpenStack": 1872,
+    "Azure": 1702
+  }
+}

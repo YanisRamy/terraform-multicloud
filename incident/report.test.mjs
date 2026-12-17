@@ -19,11 +19,19 @@ const good = {
 test("computes when a cloud failed and came back", () => {
   assert.deepEqual(facts.cloud_failures, [{
     cloud: "AWS",
-    last_request_served_before_failure_s: 1,
-    first_request_failed_over_s: 2,
-    first_request_served_after_recovery_s: 12.5,
+    requests_moved_to_another_cloud: 2,
+    longest_absence_s: 11.5,
+    absence_started_at_s: 1,
+    served_again_at_s: 12.5,
   }]);
   assert.equal(facts.availability_percent, 100);
+});
+
+test("a late isolated failover does not extend the absence", () => {
+  const steady = Array.from({ length: 50 }, (_, i) => ok(13_500 + i * 1000, "AWS"));
+  const [aws] = buildFacts([...requests, ...steady, ok(63_000, "Azure", "AWS"), ok(63_500, "AWS")]).cloud_failures;
+  assert.equal(aws.served_again_at_s, 12.5);
+  assert.equal(aws.requests_moved_to_another_cloud, 3);
 });
 
 test("availability is never rounded up to 100%", () => {

@@ -2,9 +2,10 @@
 // Uses only web standards, so the same code runs on Cloudflare Workers and Node.
 
 const TIMEOUT_MS = 3000; // a slower cloud counts as failed
+const HEDGE_MS = 500; // without an answer by then, another cloud is asked too, and the first answer wins
 const COOLDOWN_MS = 5000; // a failed cloud gets no request during this time, then one request tests it
 
-export function createGateway({ origins, dashboard, fetch: fetchOrigin = fetch, now = Date.now, random = Math.random }) {
+export function createGateway({ origins, dashboard, fetch: fetchOrigin = fetch, now = Date.now, random = Math.random, hedgeMs = HEDGE_MS }) {
   if (!origins?.length) throw new Error("at least one origin is required");
 
   const retryAt = new Map(); // cloud name => time of the next attempt
@@ -17,37 +18,72 @@ export function createGateway({ origins, dashboard, fetch: fetchOrigin = fetch, 
     return [...shuffled.filter((o) => !resting(o)), ...shuffled.filter(resting)];
   }
 
-  async function call(origin, path, method = "GET") {
+  async function call(origin, path, method = "GET", signal = undefined) {
     const response = await fetchOrigin(new URL(path, origin.url), {
       method,
       redirect: "manual",
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.any([AbortSignal.timeout(TIMEOUT_MS), ...(signal ? [signal] : [])]),
     });
     // Reading the body here means that a connection cut in the middle also triggers the failover.
     return { response, body: await response.arrayBuffer() };
   }
 
+  async function attempt(origin, path, method, signal) {
+    try {
+      const { response, body } = await call(origin, path, method, signal);
+      if (response.status >= 500) throw new Error(`status ${response.status}`);
+      return { origin, response, body };
+    } catch (error) {
+      return { origin, error };
+    }
+  }
+
+  function rest(origin, reason) {
+    console.warn(`${origin.name} rests: ${reason}`);
+    retryAt.set(origin.name, now() + COOLDOWN_MS);
+  }
+
   async function forward(path, method) {
+    const waiting = candidates();
+    const running = new Map(); // cloud => its pending answer, in the order of the calls
     const failed = [];
-    for (const origin of candidates()) {
-      try {
-        const { response, body } = await call(origin, path, method);
-        if (response.status >= 500) throw new Error(`status ${response.status}`);
-        retryAt.delete(origin.name);
-        return new Response(method === "HEAD" ? null : body, {
-          status: response.status,
-          headers: {
-            "content-type": response.headers.get("content-type") ?? "application/octet-stream",
-            "cache-control": "no-store",
-            "x-served-by": origin.name,
-            "x-failed-over-from": failed.join(","),
-          },
-        });
-      } catch (error) {
-        console.warn(`${origin.name} failed: ${error.message}`);
-        retryAt.set(origin.name, now() + COOLDOWN_MS);
-        failed.push(origin.name);
+    const abort = new AbortController();
+
+    while (waiting.length || running.size) {
+      if (waiting.length) {
+        const origin = waiting.shift();
+        running.set(origin, attempt(origin, path, method, abort.signal));
       }
+
+      // The next cloud is asked after a failure, or when nobody answered in time.
+      let timer;
+      const silence = new Promise((resolve) => { timer = setTimeout(resolve, hedgeMs); });
+      const result = await Promise.race([...running.values(), ...(waiting.length ? [silence] : [])]);
+      clearTimeout(timer);
+      if (!result) continue;
+
+      const order = [...running.keys()];
+      const slower = order.slice(0, order.indexOf(result.origin));
+      running.delete(result.origin);
+      if (result.error) {
+        rest(result.origin, result.error.message);
+        failed.push(result.origin.name);
+        continue;
+      }
+
+      // Clouds asked before this one are still silent, although they had more time.
+      for (const origin of slower) rest(origin, "too slow");
+      abort.abort();
+      retryAt.delete(result.origin.name);
+      return new Response(method === "HEAD" ? null : result.body, {
+        status: result.response.status,
+        headers: {
+          "content-type": result.response.headers.get("content-type") ?? "application/octet-stream",
+          "cache-control": "no-store",
+          "x-served-by": result.origin.name,
+          "x-failed-over-from": [...failed, ...slower.map((origin) => origin.name)].join(","),
+        },
+      });
     }
     return json({ error: "no cloud available" }, 503);
   }

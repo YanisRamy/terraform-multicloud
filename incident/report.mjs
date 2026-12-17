@@ -15,22 +15,28 @@ const SECTIONS = ["summary", "impact", "detection_and_failover", "likely_cause",
 
 const second = (ms) => Math.round(ms / 100) / 10;
 
-// When each cloud stopped and started to serve again, seen from the users
+const lost = (request, cloud) => request.failedOverFrom?.split(",").includes(cloud);
+
+// For each cloud that lost requests: how many, and its longest absence from the traffic
 export function findFailures(requests) {
-  const failures = [];
-  for (const cloud of new Set(requests.map((r) => r.failedOverFrom?.split(",")).flat().filter(Boolean))) {
-    const firstFailover = requests.find((r) => r.failedOverFrom?.split(",").includes(cloud));
-    const before = requests.filter((r) => r.cloud === cloud && r.at < firstFailover.at).at(-1);
-    const lastFailover = requests.findLast((r) => r.failedOverFrom?.split(",").includes(cloud));
-    const after = requests.find((r) => r.cloud === cloud && r.at > lastFailover.at);
-    failures.push({
+  const end = requests.at(-1).at;
+  return [...new Set(requests.flatMap((r) => r.failedOverFrom?.split(",") ?? []))].filter(Boolean).map((cloud) => {
+    const failovers = requests.filter((r) => lost(r, cloud));
+    const served = requests.filter((r) => r.cloud === cloud).map((r) => r.at);
+    let longest = null;
+    for (let i = 0; i < served.length; i++) {
+      const from = served[i], to = served[i + 1] ?? null;
+      const length = (to ?? end) - from;
+      if (failovers.some((r) => r.at > from && r.at < (to ?? Infinity)) && length > (longest?.length ?? -1)) longest = { from, to, length };
+    }
+    return {
       cloud,
-      last_request_served_before_failure_s: before ? second(before.at) : null,
-      first_request_failed_over_s: second(firstFailover.at),
-      first_request_served_after_recovery_s: after ? second(after.at) : null,
-    });
-  }
-  return failures;
+      requests_moved_to_another_cloud: failovers.length,
+      longest_absence_s: longest && second(longest.length),
+      absence_started_at_s: longest && second(longest.from),
+      served_again_at_s: longest?.to == null ? null : second(longest.to),
+    };
+  });
 }
 
 export function buildFacts(requests) {
@@ -42,7 +48,7 @@ export function buildFacts(requests) {
     requests_saved_by_failover: s.rescued,
     availability_percent: Math.floor((1e4 * (s.requests - s.failed)) / s.requests) / 100,
     longest_outage_for_users_s: second(s.longestOutageMs),
-    response_time_ms: { p50: s.p50Ms, p95: s.p95Ms, p99: s.p99Ms },
+    response_time_ms: { p50: s.p50Ms, p95: s.p95Ms, p99: s.p99Ms, slowest: Math.max(...requests.filter((r) => r.ok).map((r) => r.ms)) },
     requests_served_by_cloud: s.servedBy,
     cloud_failures: findFailures(requests),
   };
@@ -76,6 +82,7 @@ You receive facts measured by a program, from the point of view of the users. Ti
 Rules:
 - Use only these facts. Never compute, round or estimate a new figure, and do not number the actions.
 - The facts do not show the root cause: say so, and name what to check to find it.
+- A short absence of a cloud that lost few requests can be one slow answer: do not call it an outage.
 - "requests_saved_by_failover" are requests that failed on a cloud and succeeded on another: users saw no error.
 - Be factual and short. Write for engineers and for a manager.
 
@@ -128,9 +135,9 @@ export function toMarkdown({ report, attempt }, facts, source) {
     ["Longest outage for users", `${facts.longest_outage_for_users_s} s`],
     ["Response time (p95)", `${facts.response_time_ms.p95} ms`],
     ...facts.cloud_failures.map((f) => [
-      `${f.cloud} failure`,
-      `first failover at ${f.first_request_failed_over_s} s, ` +
-        (f.first_request_served_after_recovery_s === null ? "no recovery during the test" : `serving again at ${f.first_request_served_after_recovery_s} s`),
+      f.cloud,
+      `${f.requests_moved_to_another_cloud} requests moved to another cloud, longest absence ${f.longest_absence_s} s` +
+        (f.served_again_at_s === null ? ", no recovery during the test" : ""),
     ]),
   ];
   return `# Incident report
@@ -164,7 +171,7 @@ ${report.actions.map((a) => `- ${a}`).join("\n")}
 `;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const folder = process.argv[2] ?? "chaos/results";
   const requests = (await readFile(`${folder}/requests.jsonl`, "utf8")).trim().split("\n").map((line) => JSON.parse(line));
   const { url, startedAt, simulated } = JSON.parse(await readFile(`${folder}/summary.json`, "utf8"));

@@ -70,7 +70,7 @@ ${legend.join("")}
 `;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const prices = JSON.parse(await readFile(new URL("prices.json", import.meta.url), "utf8"));
   const results = compute(prices);
   await writeFile(new URL("../docs/cost.md", import.meta.url), toMarkdown(results, prices));

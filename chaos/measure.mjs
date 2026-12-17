@@ -66,7 +66,7 @@ async function run(url, seconds, rate, folder) {
   console.log(summary);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const [url, seconds = 120, rate = 10, folder = "chaos/results"] = process.argv.slice(2);
   if (!url) { console.error("usage: node chaos/measure.mjs <url> [seconds] [rate] [folder]"); process.exit(2); }
   await run(url, Number(seconds), Number(rate), folder);
